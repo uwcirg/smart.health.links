@@ -204,30 +204,6 @@ router.use(createRateLimiter({
   methods: ['POST'],
 }));
 
-router.post('/log', async (context: oak.Context) => {
-  const content: types.LogMessageSimple = await context.request.body({ type: 'json' }).value;
-  const logMessage: types.LogMessageSimple = {
-    action: "create",
-    entity: { detail: {
-      action: "Post log message",
-    }}
-  };
-  if (!content.action) {
-    handleError(context, logMessage, 400, "Missing action in request body");
-    return;
-  }
-
-  let defaults: Partial<types.LogMessage> = {
-    source: {
-      type: "external-client"
-    }
-  };
-  const contentWithFallbacks = applyLogFallbacks(content, defaults);
-  log(context, contentWithFallbacks);
-  context.response.status = 200;
-  return;
-});
-
 /**
  * Open endpoints for SHL and content access
  */
