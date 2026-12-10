@@ -754,6 +754,69 @@ router.post('/shl/:shlId/endpoint', async (context) => {
   context.response.body = prepareShlForReturn(updatedShl);
   return;
 });
+/** Get the most recent access history entries for an SHL */
+router.get('/shl/:shlId/access-log', async (context) => {
+  const sub = context.state.auth.sub;
+  const userId = getAuthenticatedUserId(context);
+  const limitParam = Number(context.request.url.searchParams.get('limit'));
+  const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 10;
+  const viewer = context.request.url.searchParams.get('viewer') ?? 'all';
+  const logMessage: types.LogMessageSimple = {
+    action: "read",
+    subject: db.DbLinks.getShlOwner(context.params.shlId),
+    agent: {
+      who: sub
+    },
+    entity: {
+      detail: {
+        action: `Read access log for shl '${context.params.shlId}', limit ${limit}, viewer ${viewer}`,
+        shl: context.params.shlId,
+      }
+    }
+  };
+  if (!types.ACCESS_LOG_VIEWER_FILTERS.includes(viewer as types.AccessLogViewerFilter)) {
+    handleError(context, logMessage, 400, `Invalid viewer filter; expected one of: ${types.ACCESS_LOG_VIEWER_FILTERS.join(', ')}`);
+    return;
+  }
+  const shl = (await db.DbLinks.getUserShlInternal(context.params.shlId, userId))!;
+  if (!shl) {
+    handleError(context, logMessage, 401, "Unauthorized");
+    return;
+  }
+  const accessLog = db.DbLinks.getAccessLog(shl.id, limit, viewer as types.AccessLogViewerFilter);
+  log(context, { ...logMessage, outcome: "200 OK" });
+  context.response.headers.set('content-type', 'application/json');
+  context.response.body = accessLog;
+  return;
+});
+/** Get recent history events for SHL */
+router.get('/shl/:shlId/history', async (context) => {
+  const sub = context.state.auth.sub;
+  const userId = getAuthenticatedUserId(context);
+  const limitParam = Number(context.request.url.searchParams.get('limit'));
+  const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 10;
+  const logMessage: types.LogMessageSimple = {
+    action: "read",
+    subject: db.DbLinks.getShlOwner(context.params.shlId),
+    agent: {
+      who: sub
+    },
+    entity: { detail: {
+      action: `Get history for shl '${context.params.shlId}', limit ${limit}`,
+      shl: context.params.shlId,
+    }}
+  };
+  const shl = (await db.DbLinks.getUserShlInternal(context.params.shlId, userId))!;
+  if (!shl) {
+    handleError(context, logMessage, 401, "Unauthorized");
+    return;
+  }
+  const history = db.DbLinks.getRecentEvents(shl.id, limit);
+  log(context, { ...logMessage, outcome: "200 OK" });
+  context.response.headers.set('content-type', 'application/json');
+  context.response.body = history;
+  return;
+});
 /**
  * Get the most recent activity (access log entries and history events, combined
  * and newest first) across all of the user's SHLs.

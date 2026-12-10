@@ -33,6 +33,24 @@ export interface FileSummary {
   contentHash: string;
 }
 
+// Which access log entries to return: owner's own views, everyone else's, or both
+export const ACCESS_LOG_VIEWER_FILTERS = ['self', 'other', 'all'] as const;
+export type AccessLogViewerFilter = typeof ACCESS_LOG_VIEWER_FILTERS[number];
+
+// Entry in an SHL's access history
+export interface AccessLogEntry {
+  recipient: string;
+  accessTime: string;
+  ipAddress?: string;
+  isOwner: boolean;
+}
+
+export interface EventLogEntry {
+  eventType: ShlinkEventType;
+  time: string;
+  detail: string | undefined;
+}
+
 // Which sources the combined activity feed draws from: access log entries, lifecycle events, or both (when unset)
 export const ACTIVITY_KINDS = ['access', 'event'] as const;
 export type ActivityKind = typeof ACTIVITY_KINDS[number];
@@ -203,6 +221,13 @@ export interface shlink_event {
   shlink?: string;
   event_type?: ShlinkEventType;
   event_time?: string;
+  detail?: string;
+}
+
+// Single entry returned to clients for an SHL's event history
+export interface ShlinkEventSummary {
+  eventType: ShlinkEventType;
+  time: string;
   detail?: string;
 }
 

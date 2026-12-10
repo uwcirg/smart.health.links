@@ -125,17 +125,28 @@ async function getManifest(id: string, body: types.HealthLinkManifestRequest) {
   return manifestResponse;
 }
 
-type EventActivity = Extract<types.ActivityEntry, { kind: 'event' }>;
-type AccessActivity = Extract<types.ActivityEntry, { kind: 'access' }>;
-
-/** Lifecycle events for a single SHL, via the activity endpoint */
 async function getHistory(shlId: string, managementToken: string, limit?: number) {
-  return await getActivity(managementToken, { shlId, kind: 'event', limit });
+  const url = new URL(`${env.PUBLIC_URL}/api/shl/${shlId}/history`);
+  if (limit !== undefined) url.searchParams.set('limit', String(limit));
+  return await fetch(url, {
+    method: 'GET',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${managementToken}`,
+    },
+  });
 }
 
-/** Access log entries for a single SHL, via the activity endpoint */
 async function getAccessLog(shlId: string, managementToken: string, limit?: number) {
-  return await getActivity(managementToken, { shlId, kind: 'access', limit });
+  const url = new URL(`${env.PUBLIC_URL}/api/shl/${shlId}/access-log`);
+  if (limit !== undefined) url.searchParams.set('limit', String(limit));
+  return await fetch(url, {
+    method: 'GET',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${managementToken}`,
+    },
+  });
 }
 
 async function getActivity(
@@ -787,18 +798,18 @@ Deno.test({
     await t.step('Access log reflects accesses, most recent first', async function () {
       const response = await getAccessLog(shl.id, shl.managementToken);
       assertions.assertEquals(response.status, 200);
-      const log: AccessActivity[] = await response.json();
+      const log: types.AccessLogEntry[] = await response.json();
       assertions.assertEquals(log.length, 2);
       assertions.assertEquals(log[0].recipient, 'Recipient Two');
       assertions.assertEquals(log[1].recipient, 'Recipient One');
-      assertions.assertExists(log[0].time);
+      assertions.assertExists(log[0].accessTime);
       assertions.assertEquals(log[0].ipAddress, '127.0.0.1');
     });
 
     await t.step('Access log respects limit query param', async function () {
       const response = await getAccessLog(shl.id, shl.managementToken, 1);
       assertions.assertEquals(response.status, 200);
-      const log: AccessActivity[] = await response.json();
+      const log: types.AccessLogEntry[] = await response.json();
       assertions.assertEquals(log.length, 1);
       assertions.assertEquals(log[0].recipient, 'Recipient Two');
     });
@@ -831,18 +842,18 @@ Deno.test({
     await t.step('History includes creation and initial file add, newest first', async function () {
       const historyResponse = await getHistory(shl.id, shl.managementToken);
       assertions.assertEquals(historyResponse.status, 200);
-      const history = await historyResponse.json() as EventActivity[];
+      const history = await historyResponse.json() as types.ShlinkEventSummary[];
       assertions.assertEquals(history.length, 2);
       assertions.assertEquals(history[0].eventType, 'file_added');
       assertions.assertExists(history[0].detail);
       assertions.assertEquals(history[1].eventType, 'created');
-      assertions.assertEquals(history[1].detail, undefined);
+      assertions.assertEquals(history[1].detail, null);
     });
 
     await t.step('Limit parameter caps the number of entries returned', async function () {
       const historyResponse = await getHistory(shl.id, shl.managementToken, 1);
       assertions.assertEquals(historyResponse.status, 200);
-      const history = await historyResponse.json() as EventActivity[];
+      const history = await historyResponse.json() as types.ShlinkEventSummary[];
       assertions.assertEquals(history.length, 1);
       assertions.assertEquals(history[0].eventType, 'file_added');
     });
@@ -859,7 +870,7 @@ Deno.test({
       assertions.assertEquals(putResponse.status, 200);
 
       const historyResponse = await getHistory(shl.id, shl.managementToken);
-      const history = await historyResponse.json() as EventActivity[];
+      const history = await historyResponse.json() as types.ShlinkEventSummary[];
       assertions.assertEquals(history[0].eventType, 'updated_label');
       assertions.assertEquals(history[0].detail, 'New History Label');
     });
@@ -876,7 +887,7 @@ Deno.test({
       assertions.assertEquals(putResponse.status, 200);
 
       const historyResponse = await getHistory(shl.id, shl.managementToken);
-      const history = await historyResponse.json() as EventActivity[];
+      const history = await historyResponse.json() as types.ShlinkEventSummary[];
       assertions.assertEquals(history[0].eventType, 'updated_passcode');
       assertions.assert(!history[0].detail);
       assertions.assert(JSON.stringify(history).indexOf('new-passcode') === -1);
@@ -902,7 +913,7 @@ Deno.test({
       assertions.assertEquals(reactivateResponse.status, 200);
 
       const historyResponse = await getHistory(shl.id, shl.managementToken);
-      const history = await historyResponse.json() as EventActivity[];
+      const history = await historyResponse.json() as types.ShlinkEventSummary[];
       assertions.assertEquals(history[0].eventType, 'reactivated');
       assertions.assertEquals(history[1].eventType, 'deactivated');
     });
