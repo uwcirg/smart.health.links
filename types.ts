@@ -33,23 +33,34 @@ export interface FileSummary {
   contentHash: string;
 }
 
-// Which access log entries to return: owner's own views, everyone else's, or both
-export const ACCESS_LOG_VIEWER_FILTERS = ['self', 'other', 'all'] as const;
-export type AccessLogViewerFilter = typeof ACCESS_LOG_VIEWER_FILTERS[number];
+// Which sources the combined activity feed draws from: access log entries, lifecycle events, or both (when unset)
+export const ACTIVITY_KINDS = ['access', 'event'] as const;
+export type ActivityKind = typeof ACTIVITY_KINDS[number];
 
-// Entry in an SHL's access history
-export interface AccessLogEntry {
-  recipient: string;
-  accessTime: string;
-  ipAddress?: string;
-  isOwner: boolean;
+export interface ActivityQuery {
+  shlId?: string;
+  kind?: ActivityKind;
+  includeOwnViews: boolean;
+  limit: number;
 }
 
-export interface EventLogEntry {
-  eventType: ShlinkEventType;
-  time: string;
-  detail: string | undefined;
-}
+// Entry in a user's combined activity feed, merging access log entries and lifecycle events across their SHLs
+export type ActivityEntry =
+  | {
+    kind: 'access';
+    shlId: string;
+    time: string;
+    recipient: string;
+    ipAddress?: string;
+    isOwner: boolean;
+  }
+  | {
+    kind: 'event';
+    shlId: string;
+    time: string;
+    eventType: ShlinkEventType;
+    detail?: string;
+  };
 
 // All data relating to an SHL, including public fields, internal access criteria, and files
 export interface HealthLinkFull extends SHLDecoded, HealthLink {
@@ -192,13 +203,6 @@ export interface shlink_event {
   shlink?: string;
   event_type?: ShlinkEventType;
   event_time?: string;
-  detail?: string;
-}
-
-// Single entry returned to clients for an SHL's event history
-export interface ShlinkEventSummary {
-  eventType: ShlinkEventType;
-  time: string;
   detail?: string;
 }
 
