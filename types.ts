@@ -51,6 +51,35 @@ export interface EventLogEntry {
   detail: string | undefined;
 }
 
+// Which sources the combined activity feed draws from: access log entries, lifecycle events, or both (when unset)
+export const ACTIVITY_KINDS = ['access', 'event'] as const;
+export type ActivityKind = typeof ACTIVITY_KINDS[number];
+
+export interface ActivityQuery {
+  shlId?: string;
+  kind?: ActivityKind;
+  includeOwnViews: boolean;
+  limit: number;
+}
+
+// Entry in a user's combined activity feed, merging access log entries and lifecycle events across their SHLs
+export type ActivityEntry =
+  | {
+    kind: 'access';
+    shlId: string;
+    time: string;
+    recipient: string;
+    ipAddress?: string;
+    isOwner: boolean;
+  }
+  | {
+    kind: 'event';
+    shlId: string;
+    time: string;
+    eventType: ShlinkEventType;
+    detail?: string;
+  };
+
 // All data relating to an SHL, including public fields, internal access criteria, and files
 export interface HealthLinkFull extends SHLDecoded, HealthLink {
   files: FileSummary[];

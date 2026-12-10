@@ -817,6 +817,61 @@ router.get('/shl/:shlId/history', async (context) => {
   context.response.body = history;
   return;
 });
+/**
+ * Get the most recent activity (access log entries and history events, combined
+ * and newest first) across all of the user's SHLs.
+ * Query params:
+ *   limit           - max entries to return (default 10, max 100)
+ *   shlId           - restrict to a single SHL the user owns
+ *   kind            - 'access' or 'event' to restrict to one source (default: both)
+ *   includeOwnViews - 'true' to include the owner's own views (default: false)
+ */
+router.get('/activity', async (context: oak.Context) => {
+  const sub = context.state.auth.sub;
+  const userId = getAuthenticatedUserId(context);
+  const params = context.request.url.searchParams;
+  const limitParam = Number(params.get('limit'));
+  const limit = Number.isInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 10;
+  const shlId = params.get('shlId') ?? undefined;
+  const kind = params.get('kind') ?? undefined;
+  const includeOwnViewsParam = params.get('includeOwnViews') ?? 'false';
+  const logMessage: types.LogMessageSimple = {
+    action: "read",
+    subject: userId,
+    agent: {
+      who: sub
+    },
+    entity: { detail: {
+      action: `Get activity for user '${userId}', limit ${limit}, shl ${shlId ?? 'all'}, kind ${kind ?? 'all'}, includeOwnViews ${includeOwnViewsParam}`,
+      ...(shlId ? { shl: shlId } : {}),
+    }}
+  };
+  if (kind !== undefined && !types.ACTIVITY_KINDS.includes(kind as types.ActivityKind)) {
+    handleError(context, logMessage, 400, `Invalid kind; expected one of: ${types.ACTIVITY_KINDS.join(', ')}`);
+    return;
+  }
+  if (includeOwnViewsParam !== 'true' && includeOwnViewsParam !== 'false') {
+    handleError(context, logMessage, 400, "Invalid includeOwnViews; expected 'true' or 'false'");
+    return;
+  }
+  if (shlId !== undefined) {
+    const shl = await db.DbLinks.getUserShlInternal(shlId, userId);
+    if (!shl) {
+      handleError(context, logMessage, 401, "Unauthorized");
+      return;
+    }
+  }
+  const activity = db.DbLinks.getUserActivity(userId, {
+    shlId,
+    kind: kind as types.ActivityKind | undefined,
+    includeOwnViews: includeOwnViewsParam === 'true',
+    limit,
+  });
+  log(context, { ...logMessage, outcome: "200 OK" });
+  context.response.headers.set('content-type', 'application/json');
+  context.response.body = activity;
+  return;
+});
 /** Subscribe to SHLs related to their management tokens */
 router.post('/subscribe', async (context) => {
   const sub = context.state.auth.sub;

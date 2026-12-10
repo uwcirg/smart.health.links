@@ -149,6 +149,23 @@ async function getAccessLog(shlId: string, managementToken: string, limit?: numb
   });
 }
 
+async function getActivity(
+  managementToken: string,
+  params: { limit?: number; shlId?: string; kind?: string; includeOwnViews?: string } = {},
+) {
+  const url = new URL(`${env.PUBLIC_URL}/api/activity`);
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined) url.searchParams.set(key, String(value));
+  }
+  return await fetch(url, {
+    method: 'GET',
+    headers: {
+      'content-type': 'application/json',
+      authorization: `Bearer ${managementToken}`,
+    },
+  });
+}
+
 Deno.test({
   name: 'Create SHL',
   async fn(t) {
@@ -909,6 +926,96 @@ Deno.test({
     await t.step('History with bad management token is unauthorized', async function () {
       const historyResponse = await getHistory(shl.id, 'bad-token');
       assertions.assertEquals(historyResponse.status, 401);
+    });
+  },
+  sanitizeOps: false,
+  sanitizeResources: false,
+});
+
+Deno.test({
+  name: 'Combined activity endpoint',
+  async fn(t) {
+    const userId = randomStringWithEntropy(32);
+    await initializeTest(userId, { passcode: '1234' });
+    const shl = getUserSHL(userId);
+    const secondShl = await createSHL(userId, {});
+
+    await t.step('Record accesses from others and from the owner', async function () {
+      const other = await getManifest(shl.id, { passcode: '1234', recipient: 'Someone Else' });
+      assertions.assertEquals(other.status, 200);
+      const own = await fetch(`${env.PUBLIC_URL}/api/shl/${shl.id}`, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: `Bearer ${shl.managementToken}`,
+        },
+        body: JSON.stringify({ passcode: '1234', recipient: 'The Owner' }),
+      });
+      assertions.assertEquals(own.status, 200);
+    });
+
+    await t.step('Default feed merges events and others\' accesses across all SHLs, newest first', async function () {
+      const response = await getActivity(shl.managementToken);
+      assertions.assertEquals(response.status, 200);
+      const activity: types.ActivityEntry[] = await response.json();
+      // shl: created, file_added, 1 non-owner access; secondShl: created
+      assertions.assertEquals(activity.length, 4);
+      assertions.assert(activity.some((a) => a.kind === 'event' && a.shlId === secondShl.id && a.eventType === 'created'));
+      const accesses = activity.filter((a) => a.kind === 'access');
+      assertions.assertEquals(accesses.length, 1);
+      assertions.assert(accesses[0].kind === 'access' && accesses[0].recipient === 'Someone Else' && !accesses[0].isOwner);
+      for (let i = 1; i < activity.length; i++) {
+        assertions.assert(activity[i - 1].time >= activity[i].time);
+      }
+    });
+
+    await t.step('includeOwnViews=true includes the owner\'s own views', async function () {
+      const response = await getActivity(shl.managementToken, { kind: 'access', includeOwnViews: 'true' });
+      assertions.assertEquals(response.status, 200);
+      const activity: types.ActivityEntry[] = await response.json();
+      assertions.assertEquals(activity.length, 2);
+      assertions.assert(activity.some((a) => a.kind === 'access' && a.isOwner && a.recipient === 'The Owner'));
+    });
+
+    await t.step('kind=event returns only events', async function () {
+      const response = await getActivity(shl.managementToken, { kind: 'event' });
+      const activity: types.ActivityEntry[] = await response.json();
+      assertions.assertEquals(activity.length, 3);
+      assertions.assert(activity.every((a) => a.kind === 'event'));
+    });
+
+    await t.step('shlId limits the feed to one SHL', async function () {
+      const response = await getActivity(shl.managementToken, { shlId: secondShl.id });
+      assertions.assertEquals(response.status, 200);
+      const activity: types.ActivityEntry[] = await response.json();
+      assertions.assertEquals(activity.length, 1);
+      assertions.assertEquals(activity[0].shlId, secondShl.id);
+    });
+
+    await t.step('limit caps the number of entries returned', async function () {
+      const response = await getActivity(shl.managementToken, { limit: 2 });
+      const activity: types.ActivityEntry[] = await response.json();
+      assertions.assertEquals(activity.length, 2);
+    });
+
+    await t.step('Invalid kind or includeOwnViews is a bad request', async function () {
+      assertions.assertEquals((await getActivity(shl.managementToken, { kind: 'bogus' })).status, 400);
+      assertions.assertEquals((await getActivity(shl.managementToken, { includeOwnViews: 'yes' })).status, 400);
+    });
+
+    await t.step('shlId owned by another user is unauthorized', async function () {
+      const otherUserId = randomStringWithEntropy(32);
+      await initializeTest(otherUserId, {});
+      const otherShl = getUserSHL(otherUserId);
+      const response = await getActivity(shl.managementToken, { shlId: otherShl.id });
+      assertions.assertEquals(response.status, 401);
+      // and the other user's activity never appears in this user's feed
+      const feed: types.ActivityEntry[] = await (await getActivity(shl.managementToken, { limit: 100 })).json();
+      assertions.assert(feed.every((a) => a.shlId !== otherShl.id));
+    });
+
+    await t.step('Bad token is unauthorized', async function () {
+      assertions.assertEquals((await getActivity('bad-token')).status, 401);
     });
   },
   sanitizeOps: false,

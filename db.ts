@@ -727,4 +727,74 @@ export const DbLinks = {
       detail: e.detail,
     } as types.EventLogEntry));
   },
+  /**
+   * Most recent access log entries and lifecycle events (newest first) across
+   * all SHLs owned by a user, optionally narrowed to one SHL and/or one kind.
+   * Owner views of their own SHLs are excluded unless includeOwnViews is set.
+   */
+  getUserActivity(userId: string, query: types.ActivityQuery): types.ActivityEntry[] {
+    const { shlId, kind, includeOwnViews, limit } = query;
+    const shlClause = shlId !== undefined ? 'and us.shlink=?' : '';
+    const scopeParams = shlId !== undefined ? [userId, shlId] : [userId];
+
+    const selects: string[] = [];
+    const params: Array<string | number> = [];
+    if (kind === undefined || kind === 'access') {
+      selects.push(`
+        select 'access' as kind, l.shlink as shlink, l.access_time as time, l.rowid as seq,
+          l.recipient as recipient, l.ip_address as ip_address, l.is_owner as is_owner,
+          null as event_type, null as detail
+        from shlink_access_log l
+        join user_shlink us on us.shlink=l.shlink
+        where us.user=? ${shlClause} ${includeOwnViews ? '' : 'and l.is_owner=0'}`);
+      params.push(...scopeParams);
+    }
+    if (kind === undefined || kind === 'event') {
+      selects.push(`
+        select 'event' as kind, e.shlink as shlink, e.event_time as time, e.rowid as seq,
+          null as recipient, null as ip_address, null as is_owner,
+          e.event_type as event_type, e.detail as detail
+        from shlink_event e
+        join user_shlink us on us.shlink=e.shlink
+        where us.user=? ${shlClause}`);
+      params.push(...scopeParams);
+    }
+    params.push(limit);
+
+    // Both tables default their timestamps to DATETIME('now'); datetime() keeps the
+    // cross-table sort correct even if an ISO-8601 value is ever stored instead.
+    const rows = db.queryEntries<{
+      [key: string]: unknown;
+      kind: types.ActivityKind;
+      shlink: string;
+      time: string;
+      recipient: string | null;
+      ip_address: string | null;
+      is_owner: number | null;
+      event_type: types.ShlinkEventType | null;
+      detail: string | null;
+    }>(
+      `select * from (${selects.join(' union all ')})
+      order by datetime(time) desc, seq desc
+      limit ?`,
+      params,
+    );
+
+    return rows.map((r): types.ActivityEntry => r.kind === 'access'
+      ? {
+        kind: 'access',
+        shlId: r.shlink,
+        time: toIsoUtc(r.time),
+        recipient: r.recipient ?? '',
+        ipAddress: r.ip_address ?? undefined,
+        isOwner: !!r.is_owner,
+      }
+      : {
+        kind: 'event',
+        shlId: r.shlink,
+        time: toIsoUtc(r.time),
+        eventType: r.event_type!,
+        detail: r.detail ?? undefined,
+      });
+  },
 };
