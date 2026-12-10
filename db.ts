@@ -698,35 +698,6 @@ export const DbLinks = {
       recipient,
     });
   },
-  getAccessLog(shlId: string, limit: number, viewer: types.AccessLogViewerFilter = 'all'): types.AccessLogEntry[] {
-    const ownerClause = viewer === 'self' ? 'and is_owner=1' : viewer === 'other' ? 'and is_owner=0' : '';
-    const entries = db.queryEntries<types.shlink_access_log>(
-      `select recipient, access_time, ip_address, is_owner from shlink_access_log where shlink=? ${ownerClause} order by rowid desc limit ?`,
-      [shlId, limit],
-    );
-    return entries.map((e: types.shlink_access_log) => ({
-      recipient: e.recipient,
-      accessTime: toIsoUtc(e.access_time),
-      ipAddress: e.ip_address,
-      isOwner: !!e.is_owner,
-    } as types.AccessLogEntry));
-  },
-  /** Most recent lifecycle events for an SHL (newest first), for clients to display as history. */
-  getRecentEvents(shlId: string, limit: number = 10): types.ShlinkEventSummary[] {
-    const events = db.queryEntries<types.shlink_event>(
-      `select event_type, event_time, detail
-      from shlink_event
-      where shlink=?
-      order by event_time desc, rowid desc
-      limit ?`,
-      [shlId, limit],
-    );
-    return events.map((e: types.shlink_event) => ({
-      eventType: e.event_type,
-      time: toIsoUtc(e.event_time),
-      detail: e.detail,
-    } as types.EventLogEntry));
-  },
   /**
    * Most recent access log entries and lifecycle events (newest first) across
    * all SHLs owned by a user, optionally narrowed to one SHL and/or one kind.
